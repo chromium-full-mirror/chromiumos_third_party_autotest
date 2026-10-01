@@ -80,10 +80,10 @@ class Config(collections.UserDict):
         return not is_public and any(module in self['NEEDS_POWER_CYCLE']
                                      for module in modules)
 
-    def wifi_info_needed(self, modules, is_public):
+    def wifi_info_needed(self, modules):
         """Determines if Wifi AP info needs to be retrieved."""
-        return not is_public and any(module in self.get('WIFI_MODULES', [])
-                                     for module in modules)
+        return any(module in self.get('WIFI_MODULES', [])
+                   for module in modules)
 
     def get_cts_hardware_modules(self, is_public):
         """Determines set of hardware modules based on is_public flag.

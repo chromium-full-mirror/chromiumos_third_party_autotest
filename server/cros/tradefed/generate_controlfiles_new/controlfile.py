@@ -101,7 +101,13 @@ def _render_config(year,
     else:
         rendered_template += '    host_list = [hosts.create_host(machine)]\n'
     if wifi_info_needed:
-        rendered_template += '    ssid, wifipass = wifi_utils.get_wifi_ssid_pass(machine)\n'
+        if source_type == 'MOBLAB':
+            # Moblab supplies `ssid`/`wifipass` as global variables.
+            # Satlab uses `get_wifi_ssid_pass`.
+            rendered_template += '    if "ssid" not in globals():\n'
+            rendered_template += '        ssid, wifipass = wifi_utils.get_wifi_ssid_pass(machine)\n'
+        else:
+            rendered_template += '    ssid, wifipass = wifi_utils.get_wifi_ssid_pass(machine)\n'
     rendered_template += '    job.run_test(\n'
     rendered_template += f'        \'{base_name}\',\n'
     if camera_facing and camera_facing != 'nocamera':
@@ -461,7 +467,7 @@ def get_controlfile_content(group: ModuleGroup, config: Config,
             uri=uri,
             servo_support_needed=config.servo_support_needed(
                     modules, is_public),
-            wifi_info_needed=config.wifi_info_needed(modules, is_public),
+            wifi_info_needed=config.wifi_info_needed(modules),
             has_precondition_escape=config.has_precondition_escape(
                     modules, is_public),
             max_retries=config.get_max_retries(modules, abi, suites, is_public,
