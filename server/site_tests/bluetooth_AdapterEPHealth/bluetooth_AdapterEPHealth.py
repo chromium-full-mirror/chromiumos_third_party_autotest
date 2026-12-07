@@ -144,12 +144,24 @@ class bluetooth_AdapterEPHealth(
         raise error.TestFail(err_msg)
 
 
-    def post_test_method(self, device):
-        """Run tests to make sure the device is not connected and not paired to
-        host
+    def _is_ble_device(self, device):
+        """Return True if device was allocated as a BLE peer."""
+        return any(device in dev_list
+                   for dev_type, dev_list in self.devices.items()
+                   if 'BLE' in dev_type)
+
+    def _disconnect_device(self, device):
+        """Disconnect device cleanly without triggering BLE auto-reconnect.
 
         @param device: the peer device
         """
+        # On Floss, a bonded BLE peer is kept in the accept list and will
+        # reconnect immediately after disconnection if it keeps advertising.
+        # Disable peer advertising first so the disconnect is observed and the
+        # peer stays disconnected (matching bluetooth_adapter_pairing_tests.py
+        # and bluetooth_adapter_controller_role_tests.py).
+        if self._is_ble_device(device):
+            self.test_device_set_discoverable(device, False)
 
         # Disconnection by adapter on Floss could break the HID
         # state on RasPi. See b/280534346 for more details.
@@ -157,6 +169,16 @@ class bluetooth_AdapterEPHealth(
             self.test_disconnection_by_device(device)
         else:
             self.test_disconnection_by_adapter(device.address)
+
+    def post_test_method(self, device, disconnect=True):
+        """Run tests to make sure the device is not connected and not paired to
+        host
+
+        @param device: the peer device
+        @param disconnect: whether to disconnect before removing pairing
+        """
+        if disconnect:
+            self._disconnect_device(device)
         self.test_remove_pairing(device.address)
 
     def run_test_method(self, pre_test_method, devices, uuids='',
@@ -203,19 +225,15 @@ class bluetooth_AdapterEPHealth(
                 # devices could be disconnected as they don't have connectable
                 # profiles.
                 if expected_pass:
-                    # Disconnection by adapter on Floss could break the HID
-                    # state on RasPi. See b/280534346 for more details.
-                    if self.floss and device.device_type in ('MOUSE',
-                                                             'KEYBOARD'):
-                        self.test_disconnection_by_device(device)
-                    else:
-                        self.test_disconnection_by_adapter(device.address)
+                    self._disconnect_device(device)
 
         for device, expected_pass in zip(devices, expected_passes):
             self.check_if_affected_by_policy(device, not expected_pass)
             verifier = self.get_device_verifier(device, expected_pass)
 
             if multi_conn_workaround:
+                if self._is_ble_device(device):
+                    self.test_device_set_discoverable(device, True)
                 self.test_connection_by_adapter(device.address)
 
             # Make sure hid device was created before using it
@@ -231,15 +249,10 @@ class bluetooth_AdapterEPHealth(
                 self.expect_test(expected_pass, verifier, device)
 
             if multi_conn_workaround:
-                # Disconnection by adapter on Floss could break the HID
-                # state on RasPi. See b/280534346 for more details.
-                if self.floss and device.device_type in ('MOUSE', 'KEYBOARD'):
-                    self.test_disconnection_by_device(device)
-                else:
-                    self.test_disconnection_by_adapter(device.address)
+                self._disconnect_device(device)
 
         for device in devices:
-            self.post_test_method(device)
+            self.post_test_method(device, disconnect=not multi_conn_workaround)
             if device.device_type == 'BLUETOOTH_AUDIO':
                 self.cleanup_bluetooth_audio(device, A2DP)
 
